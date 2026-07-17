@@ -1,0 +1,58 @@
+{
+    "common_options": {
+        "basis": {
+            "C": ["2s", "2p", "1d"]
+        },
+        "device": "cpu",
+        "dtype": "float32",
+        "overlap": true,
+        "seed": 3982377700
+    },
+    "train_options": {
+        "num_epoch": 1,
+        "batch_size": 1,
+        "optimizer": {
+            "lr": 0.01,
+            "type": "Adam"
+        },
+        "lr_scheduler": {
+            "type": "exp",
+            "gamma": 0.997
+        },
+        "loss_options": {
+            "train": {
+                "method": "hamil_abs"
+            }
+        },
+        "save_freq": 50,
+        "validation_freq": 10,
+        "display_freq": 10
+    },
+    "data_options": {
+        "train": {
+            "root": "./dftio_converted",
+            "prefix": "C",
+            "get_Hamiltonian": true,
+            "get_overlap": true
+        }
+    },
+    "model_options": {
+        "embedding": {
+            "method": "slem",
+            "r_max": {
+                "C": 4.6
+            },
+            "irreps_hidden": "16x0e+16x1o+12x2e+8x3o+8x4e",
+            "n_layers": 2,
+            "avg_num_neighbors": 16,
+            "tp_radial_emb": true
+        },
+        "prediction": {
+            "method": "e3tb",
+            "neurons": [
+                32,
+                32
+            ]
+        }
+    }
+}

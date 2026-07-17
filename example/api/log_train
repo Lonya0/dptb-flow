@@ -1,0 +1,116 @@
+[dptbflow] dflow mode: debug
+[dptbflow] workflow type: train
+Workflow is running locally (ID: dptbflow-train-example-3ikyz)
+retry 0
+2026-07-16 20:37:22,692 - INFO : info:check_all_finished: False
+2026-07-16 20:37:22,692 - INFO : checking all job has been uploaded
+2026-07-16 20:37:27,761 - INFO : job: 00f8a2903b8a51e2120aa9c8e457b344ebe3f0ea submit; job_id is 23056630:job_group_id:16380030
+
+============================================
+  dptbflow train step 1: AIMD sampling
+============================================
+[dptbflow][version] abacus: ABACUS version v3.9.0.2
+
+=======================================================
+  dptbflow train step 2: DPGEN make_train round 1
+=======================================================
+[dptbflow][version] dpgen: DeepModeling
+
+======================================================
+  dptbflow train step 2: DPGEN run_train round 1
+======================================================
+[dptbflow][version] dpgen: DeepModeling
+2026-07-16 20:41:03,039 - INFO : info:check_all_finished: False
+2026-07-16 20:41:03,040 - INFO : checking all job has been uploaded
+2026-07-16 20:41:05,939 - INFO : job: f741b2550be81e84cd6292d3743a5c7cf53ac4c2 submit; job_id is 23056641:job_group_id:16380041
+2026-07-16 20:41:06,317 - INFO : job: 99b6ad8e0de8e5ee9743e73d75e89fa32779faad submit; job_id is 23056642:job_group_id:16380042
+2026-07-16 20:41:06,695 - INFO : job: 93bd072816d1eea7b843c2f4a359333b1779b9da submit; job_id is 23056643:job_group_id:16380043
+2026-07-16 20:41:07,066 - INFO : job: cc86b752963b88e90dba639401e5d2e5c4e94a45 submit; job_id is 23056644:job_group_id:16380044
+
+=======================================================
+  dptbflow train step 2: DPGEN post_train round 1
+=======================================================
+[dptbflow][version] dpgen: DeepModeling
+
+============================================================
+  dptbflow train step 2: DPGEN make_model_devi round 1
+============================================================
+[dptbflow][version] dpgen: DeepModeling
+
+===========================================================
+  dptbflow train step 2: DPGEN run_model_devi round 1
+===========================================================
+[dptbflow][version] dpgen: DeepModeling
+2026-07-16 20:46:45,110 - INFO : info:check_all_finished: False
+2026-07-16 20:46:45,110 - INFO : checking all job has been uploaded
+2026-07-16 20:46:46,803 - INFO : job: 20b33c44cd7d4ad12e3a37be1403456f28e21691 submit; job_id is 23056653:job_group_id:16380053
+
+============================================================
+  dptbflow train step 2: DPGEN post_model_devi round 1
+============================================================
+[dptbflow][version] dpgen: DeepModeling
+INFO:dpgen:system 000 candidate :      6 in     11  54.55 %
+INFO:dpgen:system 000 failed    :      0 in     11   0.00 %
+INFO:dpgen:system 000 accurate  :      5 in     11  45.45 %
+INFO:dpgen:system 000 accurate_ratio:   0.4545    thresholds: 1.0000 and 1.0000   eff. task min and max   -1   10   number of fp tasks:      6
+
+====================================================
+  dptbflow train step 2: DPGEN make_fp round 1
+====================================================
+[dptbflow][version] dpgen: DeepModeling
+
+===================================================
+  dptbflow train step 2: DPGEN run_fp round 1
+===================================================
+[dptbflow][version] dpgen: DeepModeling
+2026-07-16 20:48:48,059 - INFO : info:check_all_finished: False
+2026-07-16 20:48:48,059 - INFO : checking all job has been uploaded
+2026-07-16 20:48:50,822 - INFO : job: 36fada3b82fce899034e65c3fe0f4acf3498304b submit; job_id is 23056659:job_group_id:16380059
+2026-07-16 20:48:51,183 - INFO : job: 6e39bea73dcc538dc0b5a1f3e21566d7ceaf10bf submit; job_id is 23056660:job_group_id:16380060
+INFO:dpgen:failed tasks:      0 in      6    0.00 % 
+
+====================================================
+  dptbflow train step 2: DPGEN post_fp round 1
+====================================================
+[dptbflow][version] dpgen: DeepModeling
+
+=========================================================
+  dptbflow train step 2: collect DPGEN data round 1
+=========================================================
+retry 0
+2026-07-16 20:52:37,185 - INFO : info:check_all_finished: False
+2026-07-16 20:52:37,185 - INFO : checking all job has been uploaded
+2026-07-16 20:52:45,019 - INFO : job: dd888db5857223f305d75bca5cf7181532bd05d6 submit; job_id is 23056665:job_group_id:16380065
+
+=============================================
+  dptbflow train step 3a: FP generation
+=============================================
+[dptbflow][version] abacus: ABACUS version v3.9.0.2
+[dptbflow] existing DPGEN FP task dirs found; skipping fp_command.
+retry 0
+2026-07-16 20:54:57,554 - INFO : info:check_all_finished: False
+2026-07-16 20:54:57,554 - INFO : checking all job has been uploaded
+2026-07-16 20:55:05,353 - INFO : job: d6d81da1272973886fbb26df3016ebe64032ead2 submit; job_id is 23056678:job_group_id:16380077
+
+========================================================
+  dptbflow train step 3b: dftio dataset generation
+========================================================
+[dptbflow][version] dftio: 0.0.2.dev194
+[dptbflow] using built-in dftio parser; skipping dftio_command.
+[dptbflow] wrote dftio_converted/C2.0/info.json
+[dptbflow] wrote dftio_converted/C2.1/info.json
+[dptbflow] wrote dftio_converted/C2.2/info.json
+[dptbflow] wrote dftio_converted/C2.3/info.json
+[dptbflow] wrote dftio_converted/C2.4/info.json
+[dptbflow] wrote dftio_converted/C2.5/info.json
+retry 0
+2026-07-16 20:56:45,873 - INFO : info:check_all_finished: False
+2026-07-16 20:56:45,873 - INFO : checking all job has been uploaded
+2026-07-16 20:56:51,001 - INFO : job: a87f4164d8bfafef8a9964ace108683cb46d525a submit; job_id is 23056683:job_group_id:16380082
+
+==============================================
+  dptbflow train step 4: DeePTB training
+==============================================
+[dptbflow][version] deeptb: ╭──────────────────────── Deep Learning Tight-Binding ─────────────────────────╮
+[dptbflow] updated DeePTB data_options to root=./dftio_converted, prefix=C2
+[dptbflow] mpirun not found; running without launcher: OMP_NUM_THREADS=64 dptb train dptb-train.json

@@ -1,0 +1,318 @@
+{
+  "name": "dptbflow-train-example",
+  "task": {
+    "type": "train"
+  },
+  "upload_python_package_names": [
+    "dpgen",
+    "dpdata"
+  ],
+  "upload_python_packages": [],
+  "_comment": "upload_python_package_names accepts importable package names to upload with PythonOPs; upload_python_packages accepts explicit local package paths.",
+  "bohrium_config": {
+    "username": "your-email@example.com",
+    "password": "your-password",
+    "project_id": 123456,
+    "_comment": "all"
+  },
+  "default_step_config": {
+    "template_config": {
+      "image": "registry.dp.tech/dptech/deepmd-kit:3.0.1-cuda12.1",
+      "_comment": "all"
+    }
+  },
+  "step_configs": {
+    "run_train_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/deepmd-kit:3.0.1-cuda12.1",
+        "_comment": "all"
+      },
+      "command": "dp",
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "1 * NVIDIA V100_16g"
+            }
+          }
+        }
+      },
+      "_comment": "all"
+    },
+    "run_dptb_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.10",
+        "_comment": "DeePTB training + dftio conversion image"
+      },
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "c32_m128_cpu"
+            }
+          }
+        }
+      },
+      "_comment": "DeePTB training + dftio node config"
+    },
+    "run_explore_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/deepmd-kit:3.0.1-cuda12.1",
+        "_comment": "all"
+      },
+      "command": "lmp",
+      "continue_on_success_ratio": 0.8,
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "1 * NVIDIA V100_16g"
+            }
+          }
+        }
+      },
+      "template_slice_config": {
+        "group_size": 5,
+        "pool_size": 15
+      },
+      "_comment": "all"
+    },
+    "run_fp_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/abacus:3.9.0.2",
+        "_comment": "all"
+      },
+      "command": "abacus",
+      "continue_on_success_ratio": 0.8,
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "c8_m32_cpu"
+            }
+          }
+        }
+      },
+      "template_slice_config": {
+        "group_size": 5,
+        "pool_size": 15
+      },
+      "_comment": "all"
+    },
+    "_comment": "all"
+  },
+  "inputs": {
+    "init_confs_prefix": "init_confs",
+    "init_confs_paths": [
+      "10_0.vasp"
+    ],
+    "dptb_train_input_path": "dptb-train.json",
+    "pp_orb_paths": [
+      "C.upf",
+      "C_gga_8au_100Ry_2s2p1d.orb"
+    ]
+  },
+  "train": {
+    "rounds": 1,
+    "skip_aimd": false,
+    "aimd": {
+      "command": "abacus",
+      "output_patterns": [
+        "."
+      ],
+      "version_commands": {
+        "abacus": "abacus --version"
+      }
+    },
+    "dpgen": {
+      "api_version": "1.0",
+      "deepmd_version": "2",
+      "stages": [
+        "make_train",
+        "run_train",
+        "post_train",
+        "make_model_devi",
+        "run_model_devi",
+        "post_model_devi",
+        "make_fp",
+        "run_fp",
+        "post_fp"
+      ],
+      "seed_data_dir": "data.init",
+      "sampled_data_patterns": [
+        "iter.*/02.fp/data.*",
+        "."
+      ],
+      "version_commands": {
+        "dpgen": "python -c \"import importlib.metadata as m; print(m.version('dpgen'))\""
+      },
+      "param": {
+        "type_map": [
+          "C"
+        ],
+        "mass_map": [
+          12.011
+        ],
+        "numb_models": 4,
+        "init_data_sys": [
+          "data.init"
+        ],
+        "init_data_prefix": ".",
+        "sys_configs": [
+          [
+            "data.init/**/POSCAR"
+          ]
+        ],
+        "default_training_param": {
+          "model": {
+            "descriptor": {
+              "type": "se_e2_a",
+              "sel": [
+                16
+              ],
+              "rcut_smth": 0.5,
+              "rcut": 6.0,
+              "neuron": [
+                10,
+                20,
+                40
+              ],
+              "axis_neuron": 4,
+              "seed": 1
+            },
+            "fitting_net": {
+              "neuron": [
+                100,
+                100,
+                100
+              ],
+              "resnet_dt": true,
+              "seed": 1
+            }
+          },
+          "learning_rate": {
+            "type": "exp",
+            "start_lr": 0.001,
+            "stop_lr": 1e-05,
+            "decay_steps": 100
+          },
+          "loss": {
+            "type": "ener",
+            "start_pref_e": 0.02,
+            "limit_pref_e": 1.0,
+            "start_pref_f": 1000,
+            "limit_pref_f": 1.0,
+            "start_pref_v": 0,
+            "limit_pref_v": 0
+          },
+          "training": {
+            "numb_steps": 100,
+            "disp_file": "lcurve.out",
+            "save_freq": 100,
+            "disp_freq": 10
+          }
+        },
+        "model_devi_jobs": [
+          {
+            "sys_idx": [
+              0
+            ],
+            "temps": [
+              300
+            ],
+            "press": [
+              0
+            ],
+            "trj_freq": 10,
+            "nsteps": 100,
+            "ensemble": "nvt"
+          }
+        ],
+        "model_devi_f_trust_lo": 0.05,
+        "model_devi_dt": 0.002,
+        "model_devi_skip": 0,
+        "model_devi_f_trust_hi": 0.15,
+        "fp_style": "abacus",
+        "fp_task_max": 10,
+        "fp_task_min": 1,
+        "fp_pp_path": "data.init",
+        "fp_pp_files": [
+          "C.upf"
+        ],
+        "fp_orb_files": [
+          "C_gga_8au_100Ry_2s2p1d.orb"
+        ],
+        "user_fp_params": {
+          "basis_type": "lcao",
+          "ecutwfc": 100,
+          "kspacing": 0.2,
+          "smearing_method": "gaussian",
+          "smearing_sigma": 0.05,
+          "mixing_type": "pulay",
+          "mixing_beta": 0.4,
+          "scf_nmax": 50,
+          "scf_thr": 1e-06,
+          "cal_force": 1,
+          "cal_stress": 1,
+          "out_mat_hs2": 1
+        }
+      }
+    },
+    "fp_dftio": {
+      "fp_command": "OMP_NUM_THREADS=64 mpirun -n 1 abacus",
+      "dftio_command": "dftio",
+      "dftio_parse_args": {
+        "format": "dat",
+        "hamiltonian": true,
+        "overlap": true
+      },
+      "output_patterns": [
+        "dftio_converted",
+        "sampled_data",
+        "summary.json"
+      ],
+      "version_commands": {
+        "abacus": "abacus --version",
+        "dftio": "python -c \"import dftio; print(getattr(dftio, '__version__', 'unknown'))\""
+      }
+    },
+    "deeptb_train": {
+      "command": "OMP_NUM_THREADS=64 mpirun -n 1 dptb train dptb-train.json",
+      "input_file": "dptb-train.json",
+      "output_patterns": [
+        "."
+      ],
+      "version_commands": {
+        "deeptb": "python -c \"import importlib.metadata as m; print(m.version('dptb'))\""
+      }
+    }
+  }
+}

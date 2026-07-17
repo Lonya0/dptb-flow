@@ -1,0 +1,124 @@
+{
+  "name": "dptbflow-postprocess-example",
+  "task": {
+    "type": "postprocess"
+  },
+  "upload_python_package_names": [],
+  "upload_python_packages": [],
+  "bohrium_config": {
+    "username": "your-email@example.com",
+    "password": "your-password",
+    "project_id": 123456,
+    "_comment": "all"
+  },
+  "default_step_config": {
+    "template_config": {
+      "image": "registry.dp.tech/dptech/deepmd-kit:3.0.1-cuda12.1",
+      "_comment": "default postprocess runtime"
+    }
+  },
+  "step_configs": {
+    "relax_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/deepmd-kit:3.0.1-cuda12.1",
+        "_comment": "DeePMD/LAMMPS relaxation image"
+      },
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "1 * NVIDIA V100_16g"
+            }
+          }
+        }
+      },
+      "_comment": "copied from train.run_train_config; used when postprocess.relax.type is not pass"
+    },
+    "deeptb_predict_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.10",
+        "_comment": "DeePTB postprocess image"
+      },
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "c32_m128_cpu"
+            }
+          }
+        }
+      },
+      "_comment": "copied from train.run_dptb_config; DeePTB runs inside this remote image"
+    }
+  },
+  "inputs": {
+    "init_confs_prefix": "init_confs",
+    "init_confs_paths": [
+      "10_0.vasp"
+    ],
+    "deepmd_model_path": "../../third_party_example/negfflow_example/api/frozen_model.pb",
+    "deeptb_model_path": "../../third_party_example/negfflow_example/api/mix.ep636.pth"
+  },
+  "postprocess": {
+    "relax": {
+      "type": "pass",
+      "ensemble": "min",
+      "nsteps": 1000,
+      "type_map": [
+        "C"
+      ]
+    },
+    "predict": {
+      "targets": [
+        "hamiltonian",
+        "dos",
+        "band"
+      ],
+      "options": {
+        "hamiltonian": {
+          "k_points": "[[0,0,0]]"
+        },
+        "dos": {
+          "nel_atom": {
+            "C": 4
+          },
+          "kmesh": "[3,3,3]",
+          "erange": "[-8,8]",
+          "npts": 200
+        },
+        "band": {
+          "nel_atom": {
+            "C": 4
+          },
+          "kmesh": "[3,3,3]",
+          "kpath": "[[0.0,0.0,0.0,20,\"G\"],[0.5,0.0,0.0,1,\"X\"]]",
+          "emin": -8,
+          "emax": 8
+        }
+      },
+      "version_commands": {
+        "deeptb": "python -c \"import importlib.metadata as m; print(m.version('dptb'))\""
+      },
+      "output_patterns": [
+        "results",
+        "results.json",
+        "summary.json",
+        "*.log"
+      ]
+    }
+  }
+}

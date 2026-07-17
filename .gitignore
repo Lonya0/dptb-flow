@@ -1,0 +1,11 @@
+__pycache__
+dptb_flow.egg-info
+dptbflow.egg-info
+upload
+build
+
+third_party_example
+
+dptbflow-*-example-*
+
+GOAL.md
