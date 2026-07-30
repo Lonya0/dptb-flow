@@ -42,28 +42,9 @@ class RelaxStructures(OP):
         work_dir.mkdir(exist_ok=True)
         versions = probe_versions(config.get("version_commands"), work_dir / "software_versions.log")
 
-        if config.get("type", "pass") == "pass":
-            if dispatcher_config:
-                print("[dptbflow] relax.type=pass, forwarding input structures through dpdispatcher.")
-                task_dirs = []
-                for idx, conf in enumerate(init_confs):
-                    conf = Path(conf)
-                    task_dir = work_dir / f"relax_pass_{idx:04d}_{conf.stem}"
-                    task_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(conf, task_dir / "input.vasp")
-                    task_dirs.append(task_dir)
-                run_dispatcher_tasks(
-                    dispatcher_config,
-                    work_dir,
-                    task_dirs,
-                    "python -c \"import shutil; shutil.copyfile('input.vasp', 'relaxed.vasp')\"",
-                    forward_files=["input.vasp"],
-                    backward_files=["relaxed.vasp", "stdout.log", "stderr.log"],
-                )
-                outputs = [task_dir / "relaxed.vasp" for task_dir in task_dirs]
-            else:
-                print("[dptbflow] relax.type=pass, forwarding input structures.")
-                outputs = [Path(path) for path in init_confs]
+        if str(config.get("type", "pass")).lower() == "pass":
+            print("[dptbflow] relax.type=pass, forwarding input structures.")
+            outputs = [Path(path) for path in init_confs]
         else:
             outputs = []
             task_dirs = []

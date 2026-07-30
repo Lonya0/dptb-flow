@@ -1,7 +1,10 @@
 import ast
+from copy import deepcopy
 import json
 import shutil
+import sys
 import time
+import types
 from pathlib import Path
 from typing import Dict
 
@@ -10,6 +13,63 @@ from dflow.python import Artifact, BigParameter, OP, OPIO, OPIOSign
 from dptbflow.utils.dispatcher import run_dispatcher_tasks
 from dptbflow.utils.fs import collect_outputs, pack_paths, safe_symlink, set_directory, unpack_archive
 from dptbflow.utils.logging import print_banner, probe_versions, run_command, write_json_log
+
+
+def _install_torch_scatter_fallback():
+    try:
+        import torch_scatter  # noqa: F401
+
+        return False
+    except (ImportError, OSError):
+        pass
+
+    import torch
+
+    def expand_index(index, src, dim):
+        if index.dim() == 1:
+            shape = [1] * src.dim()
+            shape[dim] = index.numel()
+            index = index.view(shape)
+        while index.dim() < src.dim():
+            index = index.unsqueeze(-1)
+        return index.expand_as(src)
+
+    def scatter(src, index, dim=-1, out=None, dim_size=None, reduce="sum"):
+        dim = dim if dim >= 0 else src.dim() + dim
+        index = expand_index(index.to(dtype=torch.long, device=src.device), src, dim)
+        if out is None:
+            size = list(src.shape)
+            inferred_size = int(index.max().item()) + 1 if index.numel() else 0
+            size[dim] = inferred_size if dim_size is None else int(dim_size)
+            out = src.new_zeros(size)
+        if reduce in {"sum", "add"}:
+            return out.scatter_add_(dim, index, src)
+        if reduce == "mean":
+            result = out.scatter_add_(dim, index, src)
+            count = src.new_zeros(result.shape)
+            count.scatter_add_(dim, index, torch.ones_like(src))
+            return result / count.clamp_min_(1)
+        raise NotImplementedError(f"torch_scatter fallback does not support reduce={reduce!r}")
+
+    module = types.ModuleType("torch_scatter")
+    module.scatter = scatter
+    module.scatter_sum = lambda src, index, dim=-1, out=None, dim_size=None: scatter(
+        src, index, dim=dim, out=out, dim_size=dim_size, reduce="sum"
+    )
+    module.scatter_add = module.scatter_sum
+    module.scatter_mean = lambda src, index, dim=-1, out=None, dim_size=None: scatter(
+        src, index, dim=dim, out=out, dim_size=dim_size, reduce="mean"
+    )
+    sys.modules["torch_scatter"] = module
+    print("[dptbflow] using PyTorch torch_scatter fallback because the binary extension is unavailable")
+    return True
+
+
+def _tb_system_class():
+    _install_torch_scatter_fallback()
+    from dptb.postprocess.unified import TBSystem
+
+    return TBSystem
 
 
 def _parse_sequence(value, default=None):
@@ -32,9 +92,53 @@ def _parse_kpath(kpath):
     return {"method": "abacus", "kpath": kpath_values, "klabels": labels}
 
 
+def _eigen_solver_options(options):
+    solver_options = {"eig_solver": options.get("eig_solver", "numpy")}
+    if options.get("ill_threshold") is not None:
+        solver_options["ill_threshold"] = float(options["ill_threshold"])
+    if options.get("ill_pad_value") is not None:
+        solver_options["ill_pad_value"] = float(options["ill_pad_value"])
+    return solver_options
+
+
+def _options_with_override_overlap(options, overlap_path):
+    configured = deepcopy(options)
+    if overlap_path is None:
+        return configured
+    for target_options in configured.values():
+        if isinstance(target_options, dict):
+            target_options["override_overlap"] = str(overlap_path)
+    return configured
+
+
+def _load_override_overlaps(archive_path, work_dir, structures):
+    if not archive_path:
+        return [None] * len(structures)
+    root = work_dir / "override_overlaps"
+    unpack_archive(archive_path, root)
+    manifest_path = root / "overlap_manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError("automatic overlap archive is missing overlap_manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    by_index = {int(item["index"]): item for item in manifest}
+    resolved = []
+    for idx, structure in enumerate(structures):
+        item = by_index.get(idx)
+        if item is None or item.get("source_name") != Path(structure).name:
+            matches = [entry for entry in manifest if entry.get("source_name") == Path(structure).name]
+            if len(matches) != 1:
+                raise RuntimeError(f"cannot match automatic overlap to structure {structure}")
+            item = matches[0]
+        overlap_path = (root / item["overlap_path"]).absolute()
+        if not overlap_path.exists():
+            raise FileNotFoundError(f"automatic overlap file not found: {overlap_path}")
+        resolved.append(overlap_path)
+    return resolved
+
+
 def _predict_hamiltonian(model, structure, options, work_dir):
     import numpy as np
-    from dptb.postprocess.unified import TBSystem
+    TBSystem = _tb_system_class()
 
     k_points = _parse_sequence(options.get("k_points", "[[0,0,0]]"))
     override_overlap = options.get("override_overlap")
@@ -56,13 +160,14 @@ def _predict_hamiltonian(model, structure, options, work_dir):
 
 
 def _predict_dos(model, structure, options, work_dir):
-    from dptb.postprocess.unified import TBSystem
+    TBSystem = _tb_system_class()
 
     tbsystem = TBSystem(
         data=str(structure),
         calculator=str(model),
         override_overlap=options.get("override_overlap"),
     )
+    solver_options = _eigen_solver_options(options)
     efermi = options.get("efermi")
     if efermi is not None:
         tbsystem.set_efermi(float(efermi))
@@ -72,6 +177,7 @@ def _predict_dos(model, structure, options, work_dir):
             kmesh=_parse_sequence(options.get("fermi_kmesh"), _parse_sequence(options.get("kmesh"), [5, 5, 5])),
             is_gamma_center=options.get("is_gamma_center", True),
             smearing_method=options.get("fermi_smearing_method", "FD"),
+            **solver_options,
         )
     else:
         efermi = 0.0
@@ -84,6 +190,7 @@ def _predict_dos(model, structure, options, work_dir):
         smearing=options.get("smearing", "gaussian"),
         sigma=float(options.get("sigma", 0.05)),
         pdos=bool(options.get("pdos", False)),
+        **solver_options,
     )
     stamp = int(time.time())
     data_path = work_dir / f"dos_{structure.stem}_{stamp}.npz"
@@ -100,25 +207,37 @@ def _predict_dos(model, structure, options, work_dir):
 
 
 def _predict_band(model, structure, options, work_dir):
-    from dptb.postprocess.unified import TBSystem
+    TBSystem = _tb_system_class()
 
     tbsystem = TBSystem(
         data=str(structure),
         calculator=str(model),
         override_overlap=options.get("override_overlap"),
     )
+    solver_options = _eigen_solver_options(options)
     if options.get("nel_atom") is not None:
         tbsystem.set_electrons(nel_atom=options["nel_atom"])
-    if options.get("kmesh"):
-        efermi = tbsystem.get_efermi(kmesh=_parse_sequence(options.get("kmesh")), smearing_method=options.get("smearing_method", "FD"))
+    if options.get("efermi") is not None:
+        efermi = float(options.get("efermi"))
+        tbsystem.set_efermi(efermi)
+    elif options.get("kmesh"):
+        efermi = tbsystem.get_efermi(
+            kmesh=_parse_sequence(options.get("kmesh")),
+            is_gamma_center=options.get("is_gamma_center", True),
+            smearing_method=options.get("smearing_method", "FD"),
+            **solver_options,
+        )
     else:
         efermi = options.get("efermi", 0.0)
-    tbsystem.band.set_kpath(**_parse_kpath(options["kpath"]))
-    band = tbsystem.band.compute()
+    band = tbsystem.get_bands(
+        kpath_config=_parse_kpath(options["kpath"]),
+        reuse=False,
+        **solver_options,
+    )
     stamp = int(time.time())
     data_path = work_dir / f"bandstructure_{structure.stem}_{stamp}"
     image_path = work_dir / f"band_{structure.stem}_{stamp}.png"
-    band.export(data_path)
+    band.save(data_path)
     band.plot(filename=image_path, emin=options.get("emin", -25), emax=options.get("emax", 8))
     return {"band_structure": str(data_path) + ".npz", "image": str(image_path), "fermi_level": float(efermi)}
 
@@ -130,6 +249,7 @@ class RunDeePTBPredict(OP):
             {
                 "relaxed_systems": Artifact(Path),
                 "deeptb_model": Artifact(Path),
+                "override_overlaps": Artifact(Path, optional=True),
                 "predict_config": BigParameter(dict),
                 "dispatcher_config": BigParameter(dict),
             }
@@ -147,7 +267,7 @@ class RunDeePTBPredict(OP):
 
     @OP.exec_sign_check
     def execute(self, op_in: OPIO) -> OPIO:
-        print_banner("dptbflow postprocess step 2: DeePTB prediction")
+        print_banner("dptbflow postprocess final step: DeePTB prediction")
         config = op_in["predict_config"]
         dispatcher_config = op_in["dispatcher_config"]
         work_dir = Path("post_predict")
@@ -158,8 +278,16 @@ class RunDeePTBPredict(OP):
         model = Path(op_in["deeptb_model"]).absolute()
         targets = config.get("targets", ["hamiltonian"])
         options = config.get("options", {})
+        override_overlaps = _load_override_overlaps(
+            op_in.get("override_overlaps"), work_dir, structures
+        )
 
         command = config.get("command") or dispatcher_config.get("command")
+        if command and any(override_overlaps):
+            raise ValueError(
+                "postprocess.auto_override_overlap cannot be combined with postprocess.predict.command; "
+                "use the built-in DeePTB prediction path so override_overlap can be injected"
+            )
         results = []
         command_result = None
         if dispatcher_config:
@@ -172,6 +300,7 @@ class RunDeePTBPredict(OP):
                 command,
                 targets,
                 options,
+                override_overlaps,
             )
         else:
             with set_directory(work_dir):
@@ -189,7 +318,7 @@ class RunDeePTBPredict(OP):
                     if ret != 0:
                         raise RuntimeError(f"DeePTB predict command failed: {command}\n{err}")
                 else:
-                    results = _run_predict_locally(model, structures, targets, options)
+                    results = _run_predict_locally(model, structures, targets, options, override_overlaps)
 
         Path(work_dir / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
         outputs = collect_outputs(config.get("output_patterns", ["results", "results.json", "*.log"]), work_dir)
@@ -209,13 +338,16 @@ class RunDeePTBPredict(OP):
         return OPIO({"predict_results": archive, "log": (work_dir / "summary.json").absolute(), "summary": summary})
 
 
-def _run_predict_locally(model, structures, targets, options):
+def _run_predict_locally(model, structures, targets, options, override_overlaps=None):
     results = []
-    for structure in structures:
+    override_overlaps = override_overlaps or [None] * len(structures)
+    for structure, overlap_path in zip(structures, override_overlaps):
         structure = structure.absolute()
         item: Dict = {"structure": str(structure), "targets": {}}
         for target in targets:
-            target_options = options.get(target, {})
+            target_options = dict(options.get(target, {}))
+            if overlap_path is not None:
+                target_options["override_overlap"] = str(overlap_path)
             target_dir = Path("results") / structure.stem / target
             target_dir.mkdir(parents=True, exist_ok=True)
             if target == "hamiltonian":
@@ -230,7 +362,17 @@ def _run_predict_locally(model, structures, targets, options):
     return results
 
 
-def _run_predict_with_dispatcher(dispatcher_config, work_dir, model, structures, config, command, targets, options):
+def _run_predict_with_dispatcher(
+    dispatcher_config,
+    work_dir,
+    model,
+    structures,
+    config,
+    command,
+    targets,
+    options,
+    override_overlaps=None,
+):
     task_root = work_dir / "tasks"
     task_root.mkdir(parents=True, exist_ok=True)
     if command:
@@ -271,24 +413,34 @@ def _run_predict_with_dispatcher(dispatcher_config, work_dir, model, structures,
     forward_files = []
     if not structures:
         return [], None
-    for idx, structure in enumerate(structures):
+    override_overlaps = override_overlaps or [None] * len(structures)
+    for idx, (structure, overlap_path) in enumerate(zip(structures, override_overlaps)):
         structure = Path(structure)
         task_dir = task_root / f"predict_{idx:04d}_{structure.stem}"
         task_dir.mkdir(parents=True, exist_ok=True)
         structure_name = f"input_structure{structure.suffix}"
         shutil.copy2(model, task_dir / model.name)
         shutil.copy2(structure, task_dir / structure_name)
+        task_options = options
+        overlap_name = None
+        if overlap_path is not None:
+            overlap_name = "override_overlap.h5"
+            shutil.copy2(overlap_path, task_dir / overlap_name)
+            task_options = _options_with_override_overlap(options, overlap_name)
         payload = {
             "model": model.name,
             "structure": structure_name,
             "source_structure": str(structure),
             "targets": targets,
-            "options": options,
+            "options": task_options,
         }
         (task_dir / "predict_input.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
         (task_dir / "run_predict.py").write_text(_REMOTE_PREDICT_SCRIPT, encoding="utf-8")
         task_dirs.append(task_dir)
-        forward_files.append(["run_predict.py", "predict_input.json", model.name, structure_name])
+        task_forward_files = ["run_predict.py", "predict_input.json", model.name, structure_name]
+        if overlap_name:
+            task_forward_files.append(overlap_name)
+        forward_files.append(task_forward_files)
 
     run_dispatcher_tasks(
         dispatcher_config,
@@ -337,6 +489,15 @@ def parse_kpath(kpath):
     return {"method": "abacus", "kpath": kpath_values, "klabels": labels}
 
 
+def eigen_solver_options(options):
+    solver_options = {"eig_solver": options.get("eig_solver", "numpy")}
+    if options.get("ill_threshold") is not None:
+        solver_options["ill_threshold"] = float(options["ill_threshold"])
+    if options.get("ill_pad_value") is not None:
+        solver_options["ill_pad_value"] = float(options["ill_pad_value"])
+    return solver_options
+
+
 def predict_hamiltonian(model, structure, options, work_dir):
     import numpy as np
     from dptb.postprocess.unified import TBSystem
@@ -359,15 +520,16 @@ def predict_dos(model, structure, options, work_dir):
     from dptb.postprocess.unified import TBSystem
 
     tbsystem = TBSystem(data=str(structure), calculator=str(model), override_overlap=options.get("override_overlap"))
+    solver_options = eigen_solver_options(options)
     efermi = options.get("efermi")
     if efermi is not None:
         tbsystem.set_efermi(float(efermi))
     elif options.get("nel_atom") is not None:
         tbsystem.set_electrons(nel_atom=options["nel_atom"])
-        efermi = tbsystem.get_efermi(kmesh=parse_sequence(options.get("fermi_kmesh"), parse_sequence(options.get("kmesh"), [5, 5, 5])), is_gamma_center=options.get("is_gamma_center", True), smearing_method=options.get("fermi_smearing_method", "FD"))
+        efermi = tbsystem.get_efermi(kmesh=parse_sequence(options.get("fermi_kmesh"), parse_sequence(options.get("kmesh"), [5, 5, 5])), is_gamma_center=options.get("is_gamma_center", True), smearing_method=options.get("fermi_smearing_method", "FD"), **solver_options)
     else:
         efermi = 0.0
-    dos = tbsystem.get_dos(kmesh=parse_sequence(options.get("kmesh"), [5, 5, 5]), is_gamma_center=options.get("is_gamma_center", True), erange=parse_sequence(options.get("erange"), [-10, 10]), npts=int(options.get("npts", 100)), smearing=options.get("smearing", "gaussian"), sigma=float(options.get("sigma", 0.05)), pdos=bool(options.get("pdos", False)))
+    dos = tbsystem.get_dos(kmesh=parse_sequence(options.get("kmesh"), [5, 5, 5]), is_gamma_center=options.get("is_gamma_center", True), erange=parse_sequence(options.get("erange"), [-10, 10]), npts=int(options.get("npts", 100)), smearing=options.get("smearing", "gaussian"), sigma=float(options.get("sigma", 0.05)), pdos=bool(options.get("pdos", False)), **solver_options)
     stamp = int(time.time())
     data_path = work_dir / f"dos_{structure.stem}_{stamp}.npz"
     image_path = work_dir / f"dos_{structure.stem}_{stamp}.png"
@@ -380,18 +542,21 @@ def predict_band(model, structure, options, work_dir):
     from dptb.postprocess.unified import TBSystem
 
     tbsystem = TBSystem(data=str(structure), calculator=str(model), override_overlap=options.get("override_overlap"))
+    solver_options = eigen_solver_options(options)
     if options.get("nel_atom") is not None:
         tbsystem.set_electrons(nel_atom=options["nel_atom"])
-    if options.get("kmesh"):
-        efermi = tbsystem.get_efermi(kmesh=parse_sequence(options.get("kmesh")), smearing_method=options.get("smearing_method", "FD"))
+    if options.get("efermi") is not None:
+        efermi = float(options.get("efermi"))
+        tbsystem.set_efermi(efermi)
+    elif options.get("kmesh"):
+        efermi = tbsystem.get_efermi(kmesh=parse_sequence(options.get("kmesh")), is_gamma_center=options.get("is_gamma_center", True), smearing_method=options.get("smearing_method", "FD"), **solver_options)
     else:
         efermi = options.get("efermi", 0.0)
-    tbsystem.band.set_kpath(**parse_kpath(options["kpath"]))
-    band = tbsystem.band.compute()
+    band = tbsystem.get_bands(kpath_config=parse_kpath(options["kpath"]), reuse=False, **solver_options)
     stamp = int(time.time())
     data_path = work_dir / f"bandstructure_{structure.stem}_{stamp}"
     image_path = work_dir / f"band_{structure.stem}_{stamp}.png"
-    band.export(data_path)
+    band.save(data_path)
     band.plot(filename=image_path, emin=options.get("emin", -25), emax=options.get("emax", 8))
     return {"band_structure": str(data_path) + ".npz", "image": str(image_path), "fermi_level": float(efermi)}
 

@@ -41,9 +41,31 @@
       },
       "_comment": "copied from train.run_train_config; used when postprocess.relax.type is not pass"
     },
-    "deeptb_predict_config": {
+    "abacus_config": {
       "template_config": {
-        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.10",
+        "image": "registry.dp.tech/dptech/abacus:3.9.0.2",
+        "_comment": "ABACUS get_S image"
+      },
+      "executor": {
+        "type": "dispatcher",
+        "retry_on_submission_error": 10,
+        "image_pull_policy": "IfNotPresent",
+        "machine_dict": {
+          "batch_type": "Bohrium",
+          "context_type": "Bohrium",
+          "remote_profile": {
+            "input_data": {
+              "job_type": "container",
+              "platform": "ali",
+              "scass_type": "c32_m128_cpu"
+            }
+          }
+        }
+      }
+    },
+    "deeptb_config": {
+      "template_config": {
+        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.27",
         "_comment": "DeePTB postprocess image"
       },
       "executor": {
@@ -70,17 +92,26 @@
     "init_confs_paths": [
       "10_0.vasp"
     ],
+    "pp_orb_paths": [
+      "C.upf",
+      "C_gga_8au_100Ry_2s2p1d.orb"
+    ],
+    "type_map": [
+      "C"
+    ],
     "deepmd_model_path": "../../third_party_example/negfflow_example/api/frozen_model.pb",
     "deeptb_model_path": "../../third_party_example/negfflow_example/api/mix.ep636.pth"
   },
   "postprocess": {
+    "auto_override_overlap": true,
     "relax": {
       "type": "pass",
       "ensemble": "min",
-      "nsteps": 1000,
-      "type_map": [
-        "C"
-      ]
+      "nsteps": 1000
+    },
+    "overlap": {
+      "input_path": "INPUT_get_S",
+      "command": "abacus"
     },
     "predict": {
       "targets": [
@@ -96,6 +127,9 @@
           "nel_atom": {
             "C": 4
           },
+          "eig_solver": "numpy",
+          "ill_threshold": 0.0005,
+          "ill_pad_value": 10000.0,
           "kmesh": "[3,3,3]",
           "erange": "[-8,8]",
           "npts": 200
@@ -104,6 +138,9 @@
           "nel_atom": {
             "C": 4
           },
+          "eig_solver": "numpy",
+          "ill_threshold": 0.0005,
+          "ill_pad_value": 10000.0,
           "kmesh": "[3,3,3]",
           "kpath": "[[0.0,0.0,0.0,20,\"G\"],[0.5,0.0,0.0,1,\"X\"]]",
           "emin": -8,

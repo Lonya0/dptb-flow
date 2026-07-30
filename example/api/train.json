@@ -48,7 +48,7 @@
     },
     "run_dptb_config": {
       "template_config": {
-        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.10",
+        "image": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-for-pilot:7.23",
         "_comment": "DeePTB training + dftio conversion image"
       },
       "executor": {
@@ -138,6 +138,9 @@
     "pp_orb_paths": [
       "C.upf",
       "C_gga_8au_100Ry_2s2p1d.orb"
+    ],
+    "type_map": [
+      "C"
     ]
   },
   "train": {
@@ -175,9 +178,6 @@
         "dpgen": "python -c \"import importlib.metadata as m; print(m.version('dpgen'))\""
       },
       "param": {
-        "type_map": [
-          "C"
-        ],
         "mass_map": [
           12.011
         ],

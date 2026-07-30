@@ -139,7 +139,7 @@ def make_aimd_step(config, init_confs=None, upload_python_packages=None, pp_orb=
         parameters={
             "aimd_config": {
                 **config["train"]["aimd"],
-                "type_map": dpgen_param.get("type_map", []),
+                "type_map": list(config["inputs"].get("type_map") or []),
                 "fp_pp_files": dpgen_param.get("fp_pp_files", []),
                 "fp_orb_files": dpgen_param.get("fp_orb_files", []),
                 "user_fp_params": dpgen_param.get("user_fp_params", {}),
@@ -411,10 +411,6 @@ class DPGENRoundSteps(Steps):
             # Map stage to the step_config that provides its compute resources
             config_key = DPGEN_STAGE_CONFIG_MAP[stage]
             step_config = config["step_configs"][config_key]
-            # DPGEN stage OPs run locally so they have access to dflow/dpgen;
-            # the actual compute (dp/lmp/abacus) is submitted to Bohrium
-            # internally by dpgen's run_submission via dpgen_mdata.
-            step_config = {**step_config, "executor": None}
 
             artifacts = {
                 "workspace": workspace,
@@ -437,11 +433,11 @@ class DPGENRoundSteps(Steps):
             self.add(last_stage)
             workspace = last_stage.outputs.artifacts["workspace"]
 
-        # Collect step uses run_fp_config (last stage type in the pipeline)
+        # Collect step follows the final FP stage onto the same configured executor.
         collect = make_python_step(
             f"dpgen-collect-r{round_index}",
             CollectDPGENData,
-            {**config["step_configs"]["run_fp_config"], "executor": None},
+            config["step_configs"]["run_fp_config"],
             parameters={"dpgen_config": dpgen_config, "round_index": round_index},
             artifacts={"workspace": workspace},
             key=f"dpgen-collect-r{round_index}",

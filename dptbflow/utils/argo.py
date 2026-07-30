@@ -22,6 +22,11 @@ def configure_bohrium_runtime(config: Dict, configure_dflow: bool = True) -> Non
     if not bohrium_config and not dflow_overrides and not dflow_s3_overrides:
         return
 
+    if not configure_dflow:
+        if bohrium_config:
+            _configure_bohrium_plugin(bohrium_config)
+        return
+
     from dflow import config as dflow_config
     from dflow import s3_config
 

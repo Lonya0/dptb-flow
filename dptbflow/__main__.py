@@ -22,7 +22,7 @@ def main(argv=None):
     config.setdefault("task", {})
     config["task"]["type"] = args.mode
     config = normalize(config)
-    wf = FlowGen(config, debug=args.debug)
+    wf = FlowGen(config, debug=args.debug, detach=False)
     if args.no_submit:
         print("[dptbflow] workflow built; submission skipped by --no-submit")
         return 0
@@ -32,4 +32,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

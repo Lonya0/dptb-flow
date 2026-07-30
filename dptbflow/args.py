@@ -15,7 +15,8 @@ STEP_CONFIG_KEYS = [
     "deeptb_train_config",
     "run_dptb_config",
     "relax_config",
-    "deeptb_predict_config",
+    "abacus_config",
+    "deeptb_config",
 ]
 
 
@@ -74,6 +75,17 @@ def normalize(config: Dict[str, Any]) -> Dict[str, Any]:
     )
     config.setdefault("step_configs", {})
     provided_step_configs = deepcopy(config["step_configs"])
+    if "abacus_config" not in config["step_configs"] and "overlap_abacus_config" in config["step_configs"]:
+        config["step_configs"]["abacus_config"] = deepcopy(
+            config["step_configs"]["overlap_abacus_config"]
+        )
+    if "deeptb_config" not in config["step_configs"]:
+        for legacy_key in ("deeptb_predict_config", "overlap_dftio_config", "dptb_config"):
+            if legacy_key in config["step_configs"]:
+                config["step_configs"]["deeptb_config"] = deepcopy(
+                    config["step_configs"][legacy_key]
+                )
+                break
     for key in STEP_CONFIG_KEYS:
         config["step_configs"][key] = _merge_defaults(
             config["step_configs"].get(key, {}),
@@ -88,6 +100,13 @@ def normalize(config: Dict[str, Any]) -> Dict[str, Any]:
     config["inputs"].setdefault("init_confs_paths", [])
     config["inputs"].setdefault("pp_orb_uri", None)
     config["inputs"].setdefault("pp_orb_paths", [])
+    legacy_type_map = (
+        config.get("postprocess", {}).get("relax", {}).get("type_map")
+        or config.get("postprocess", {}).get("overlap", {}).get("type_map")
+        or config.get("train", {}).get("dpgen", {}).get("param", {}).get("type_map")
+        or []
+    )
+    config["inputs"].setdefault("type_map", legacy_type_map)
     config["inputs"].setdefault("deepmd_model_uri", None)
     config["inputs"].setdefault("deepmd_model_path", None)
     config["inputs"].setdefault("deeptb_model_uri", None)
@@ -112,6 +131,7 @@ def normalize(config: Dict[str, Any]) -> Dict[str, Any]:
         loaded_param = _load_json_if_present(config["train"]["dpgen"]["param_file"])
         if loaded_param is not None:
             config["train"]["dpgen"]["param"] = loaded_param
+    config["train"]["dpgen"]["param"]["type_map"] = list(config["inputs"]["type_map"])
     config["train"]["dpgen"].setdefault("stages", DPGEN_STAGE_ORDER)
     config["train"]["dpgen"].setdefault("seed_data_dir", "data.init")
     config["train"]["dpgen"].setdefault("sampled_data_patterns", ["iter.*/02.fp/data.*", "."])
@@ -134,15 +154,17 @@ def normalize(config: Dict[str, Any]) -> Dict[str, Any]:
 
     config.setdefault("postprocess", {})
     config["postprocess"].setdefault("relax", {"type": "pass"})
+    config["postprocess"].setdefault("auto_override_overlap", False)
+    config["postprocess"].setdefault("overlap", {})
     config["postprocess"].setdefault("predict", {})
     config["postprocess"]["relax"].setdefault("type", "pass")
     config["postprocess"]["relax"].setdefault("command", None)
+    config["postprocess"]["relax"].setdefault("use_dispatcher", False)
     config["postprocess"]["relax"].setdefault("ensemble", "min")
     config["postprocess"]["relax"].setdefault("nsteps", 1000)
     config["postprocess"]["relax"].setdefault("temp", 300)
     config["postprocess"]["relax"].setdefault("press", 0.0)
     config["postprocess"]["relax"].setdefault("dt", 0.001)
-    config["postprocess"]["relax"].setdefault("type_map", None)
     config["postprocess"]["relax"].setdefault("fixed_atom_ids", [])
     config["postprocess"]["relax"].setdefault("fixed_atom_indices", [])
     config["postprocess"]["relax"].setdefault("fixed_z_ranges", [])
@@ -151,8 +173,26 @@ def normalize(config: Dict[str, Any]) -> Dict[str, Any]:
         "version_commands",
         {"lammps": "lmp -h | head -n 1", "deepmd": "dp --version"},
     )
+    config["postprocess"]["overlap"].setdefault("command", "abacus")
+    config["postprocess"]["overlap"].setdefault(
+        "input_uri", config["inputs"].get("overlap_input_uri")
+    )
+    config["postprocess"]["overlap"].setdefault(
+        "input_path", config["inputs"].get("overlap_input_path")
+    )
+    config["postprocess"]["overlap"].setdefault("input_params", {})
+    config["postprocess"]["overlap"].setdefault("structure_format", "vasp/poscar")
+    config["postprocess"]["overlap"].setdefault(
+        "version_commands",
+        {"abacus": "abacus --version"},
+    )
+    config["postprocess"]["overlap"].setdefault(
+        "dftio_version_commands",
+        {"dftio": "python -c \"import dftio; print(getattr(dftio, '__version__', 'unknown'))\""},
+    )
     config["postprocess"]["predict"].setdefault("targets", ["hamiltonian"])
     config["postprocess"]["predict"].setdefault("command", None)
+    config["postprocess"]["predict"].setdefault("use_dispatcher", False)
     config["postprocess"]["predict"].setdefault("options", {})
     config["postprocess"]["predict"].setdefault("output_patterns", ["results", "results.json", "summary.json", "*.log"])
     config["postprocess"]["predict"].setdefault(

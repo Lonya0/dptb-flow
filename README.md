@@ -8,6 +8,7 @@
 
 - `train` 工作流：从初始结构出发，执行 AIMD、DP-GEN 训练/探索/FP 标注、dftio 数据集生成和 DeePTB 模型训练。
 - `postprocess` 工作流：对结构进行可选 DeePMD/LAMMPS 弛豫，然后用 DeePTB 模型生成 Hamiltonian、DOS、band 等结果。
+- `postprocess.auto_override_overlap`：可在预测前自动执行 ABACUS `get_S`，通过 dftio 转换为 `overlaps.h5`，并按结构传入 DeePTB 的 `override_overlap`。
 - Python API：可以直接使用 `FlowGen` 构造完整工作流，也可以单独调用 `make_aimd_step`、`make_dpgen_step`、`make_fp_dftio_step`、`make_deeptb_train_step`、`make_relax_step` 和 `make_predict_step` 组装自定义工作流。
 - CLI：提供 `dptbflow train CONFIG.json` 和 `dptbflow postprocess CONFIG.json` 两个入口。
 - 远程运行支持：通过 dflow 的 `PythonOPTemplate` 和 dpdispatcher 的 Bohrium executor 提交容器任务。
@@ -86,7 +87,17 @@ PYTHONPATH=/path/to/dptb-flow python -m dptbflow --help
 - `run_fp_config`：DP-GEN FP 阶段，示例使用 CPU 资源和 ABACUS 镜像。
 - `run_dptb_config`：dftio 转换和 DeePTB 训练阶段，示例使用 `dptb-for-pilot` 镜像。
 - `relax_config`：后处理结构弛豫阶段，`postprocess.relax.type` 为 `pass` 时不会真正运行弛豫计算。
-- `deeptb_predict_config`：后处理 DeePTB 预测阶段。
+- `deeptb_config`：后处理 DeePTB 预测阶段。
+- `abacus_config`：开启 `postprocess.auto_override_overlap` 时运行 ABACUS `get_S`。
+- `deeptb_config` 同时用于 dftio 转换，把 `get_S` 输出的 `OUT.ABACUS/SR.csr` 映射为 DeePTB 使用的 `overlaps.h5`。
+
+自动覆盖 overlap 时还需要配置 `postprocess.overlap.input_path`（其中必须包含
+`calculation get_S`）、`inputs.type_map` 和 `inputs.pp_orb_paths`。Overlap 步骤会
+直接复用这些输入，并按 `.orb` 后缀区分轨道文件和赝势文件。若不提供 INPUT 文件，工作流会根据
+`postprocess.overlap.input_params` 自动生成最小的 `get_S` INPUT。该模式使用 dftio
+对 `get_S` 的支持，因此运行镜像中的 dftio 版本必须包含对应功能。
+当前实现按 dftio `6528ce3`（`get_S calculation support`）及之后版本的
+`OUT.ABACUS/SR.csr` 约定工作。
 
 ## 镜像设置
 

@@ -53,6 +53,11 @@ def build_dispatcher_config(config: Dict, step_config_key: str, default_command:
     debug mode, while the real compute command is submitted through
     dpdispatcher using the same Bohrium machine definition.
     """
+    from dflow import config as dflow_config
+
+    if dflow_config.get("mode") == "debug":
+        return {}
+
     inject_bohrium_credentials(config)
     step_config = config.get("step_configs", {}).get(step_config_key, {})
     executor = step_config.get("executor")
